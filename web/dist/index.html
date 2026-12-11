@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kickoff  (c) 2026 ZeroC8</title>
+<meta name="claude:search" content="Kickoff is a fast top-down arcade football game in the spirit of the Amiga classic Kick Off. You control the player nearest the ball with an Xbox controller or the keyboard, pass, shoot and tackle on a striped green pitch with a cheering stadium crowd. Pork Pie Rovers play Real Mediocre.">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1e2228; }
+  canvas#canvas { display: block; outline: none; border: 0; }
+  #overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: repeating-linear-gradient(0deg, #3a8c3c 0 70px, #429842 70px 140px);
+    font-family: "Courier New", monospace; color: #fff; cursor: pointer; user-select: none; text-align: center;
+  }
+  #overlay h1 { font-size: clamp(48px, 10vw, 120px); margin: 0; color: #ff8cb9; text-shadow: 5px 5px 0 #78204a; letter-spacing: 4px; }
+  #overlay .sub { font-size: clamp(16px, 2.4vw, 26px); margin-top: 8px; text-shadow: 2px 2px 0 #0008; }
+  #overlay .play { margin-top: 48px; font-size: clamp(20px, 3vw, 34px); color: #ffe650; text-shadow: 2px 2px 0 #0008; }
+  #overlay .play.ready { animation: blink 1s steps(2, start) infinite; }
+  #overlay .hint { margin-top: 28px; font-size: clamp(12px, 1.5vw, 16px); opacity: .9; line-height: 1.6; text-shadow: 1px 1px 0 #0008; }
+  #overlay .copy { position: absolute; bottom: 14px; font-size: 13px; opacity: .8; }
+  #bar { width: min(420px, 70vw); height: 10px; background: #0006; margin-top: 18px; }
+  #bar > div { width: 0; height: 100%; background: #ffe650; transition: width .2s; }
+  @keyframes blink { to { visibility: hidden; } }
+</style>
+</head>
+<body>
+<canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+
+<div id="overlay">
+  <h1>KICKOFF</h1>
+  <div class="sub">ARCADE FOOTBALL</div>
+  <div class="play" id="status">LOADING...</div>
+  <div id="bar"><div id="fill"></div></div>
+  <div class="hint">
+    Xbox controller or keyboard &middot; WASD/arrows move &middot; J pass &middot; L wide pass &middot; I shoot &middot; K tackle &middot; Shift sprint<br>
+    Controller: press any button once so the browser lets the game see it
+  </div>
+  <div class="copy">(c) 2026 ZeroC8 &middot; crowd recordings CC0 from freesound.org</div>
+</div>
+
+<script>
+  var overlay = document.getElementById('overlay');
+  var statusEl = document.getElementById('status');
+  var fill = document.getElementById('fill');
+  var canvas = document.getElementById('canvas');
+  var ready = false;
+
+  // Browsers only allow sound after the player clicks, so the game waits behind this screen.
+  overlay.addEventListener('click', function () {
+    if (!ready) return;
+    overlay.style.display = 'none';
+    canvas.focus();
+  });
+
+  // Crowd recordings: fetched from sounds/ into the game's virtual file system before main() runs.
+  var SOUND_FILES = ["awaygoal.ogg", "chant_brighton.ogg", "chant_drums_1.ogg", "chant_drums_2.ogg", "chant_drums_3.ogg", "chant_stpauli_1.ogg", "chant_stpauli_2.ogg", "crowd.ogg", "excite.ogg", "goal.ogg", "groan.ogg", "relief.ogg"];
+  var soundsLoaded = 0;
+
+  var Module = {
+    canvas: canvas,
+    preRun: [function () {
+      var FS = Module.FS || window.FS;
+      FS.mkdir('/sounds');
+      SOUND_FILES.forEach(function (f) {
+        FS.createPreloadedFile('/sounds', f, 'sounds/' + f, true, false, function () {
+          soundsLoaded++;
+          fill.style.width = (100 * soundsLoaded / SOUND_FILES.length) + '%';
+        });
+      });
+    }],
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.warn(t); },
+    setStatus: function (t) {
+      if (!t) return;
+      var m = t.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
+      if (m) fill.style.width = (100 * parseInt(m[2]) / parseInt(m[4])) + '%';
+    },
+    onRuntimeInitialized: function () {
+      ready = true;
+      fill.style.width = '100%';
+      statusEl.textContent = 'CLICK TO PLAY';
+      statusEl.classList.add('ready');
+    }
+  };
+  window.addEventListener('keydown', function (e) {
+    // keep arrows / space from scrolling the page
+    if ([32, 37, 38, 39, 40].indexOf(e.keyCode) >= 0) e.preventDefault();
+  });
+</script>
+<script async type="text/javascript" src="index.js"></script>
+</body>
+</html>
+
+
