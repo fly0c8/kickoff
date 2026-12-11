@@ -1,0 +1,9 @@
+# Kickoff (C++/raylib WASM football game), static files only.
+# Appended to /etc/caddy/Caddyfile on runwayperformance.com; after changing it,
+# update that file and run `systemctl reload caddy`.
+runwayperformance.com:8083 {
+	root * /var/www/kickoff
+	header Cache-Control "no-cache"
+	encode gzip
+	file_server
+}

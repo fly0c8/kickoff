@@ -17,6 +17,10 @@ Any web server will do, e.g. `python -m http.server` inside `dist\`.
 
 Upload everything in `dist\` (including the `sounds` folder) to any static web host (GitHub Pages, itch.io as an HTML5 game, Netlify, your own server).
 
+**Live at <https://runwayperformance.com:8083/>.** On Linux with Emscripten installed, `deploy/deploy.sh` rebuilds
+the game, uploads it to `/var/www/kickoff` on the server and swaps it in; the previous version stays in
+`/var/www/kickoff.prev`. Caddy serves that folder (`deploy/Caddyfile.kickoff`, appended to `/etc/caddy/Caddyfile`).
+
 ## Rebuild after changing the code
 
 1. Install the Emscripten SDK once:
