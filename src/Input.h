@@ -26,8 +26,12 @@ void LatchPad(PadState& latched, const PadState& fresh);
 void ClearEdges(PadState& pad);
 
 struct InputDevice {
-    int gamepad = 0;       // raylib gamepad index, -1 = none
-    bool keyboard = true;  // also read the keyboard
+    static constexpr int AnyGamepad = -2;
+    int gamepad = AnyGamepad;  // raylib gamepad index, -1 = none, AnyGamepad = first one connected
+    bool keyboard = true;      // also read the keyboard
 
+    // The gamepad actually read this frame, or -1. Browsers can put the only controller in
+    // slot 1 or later (e.g. after another one was plugged in), so AnyGamepad looks in every slot.
+    int ActiveGamepad() const;
     PadState Read() const;
 };

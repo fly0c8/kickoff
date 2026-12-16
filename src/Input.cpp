@@ -64,12 +64,21 @@ void ClearEdges(PadState& p)
     for (ButtonState* b : all) b->pressed = b->released = false;
 }
 
+int InputDevice::ActiveGamepad() const
+{
+    if (gamepad != AnyGamepad) return (gamepad >= 0 && IsGamepadAvailable(gamepad)) ? gamepad : -1;
+    for (int i = 0; i < 4; ++i)   // raylib's MAX_GAMEPADS
+        if (IsGamepadAvailable(i)) return i;
+    return -1;
+}
+
 PadState InputDevice::Read() const
 {
     PadState s;
     Vector2 mv{0, 0};
 
-    if (gamepad >= 0 && IsGamepadAvailable(gamepad)) {
+    const int gamepad = ActiveGamepad();
+    if (gamepad >= 0) {
         Vector2 stick{GetGamepadAxisMovement(gamepad, GAMEPAD_AXIS_LEFT_X),
                       GetGamepadAxisMovement(gamepad, GAMEPAD_AXIS_LEFT_Y)};
         stick = RadialDeadzone(stick, 0.22f);

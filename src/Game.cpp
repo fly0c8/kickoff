@@ -34,7 +34,7 @@ void DrawStripes(float scroll)
 
 void Game::Init()
 {
-    device.gamepad = 0;
+    device.gamepad = InputDevice::AnyGamepad;
     device.keyboard = true;
 }
 
@@ -105,7 +105,8 @@ void Game::DrawTitle() const
 #else
     const char* noPad = "NO CONTROLLER FOUND - KEYBOARD READY";
 #endif
-    const char* padTxt = IsGamepadAvailable(0) ? TextFormat("CONTROLLER: %s", GetGamepadName(0)) : noPad;
+    const int padIdx = device.ActiveGamepad();
+    const char* padTxt = padIdx >= 0 ? TextFormat("CONTROLLER: %s", GetGamepadName(padIdx)) : noPad;
     Centered(padTxt, sw * 0.5f, sh - u * 1.6f, (int)(u * 0.7f), Color{200, 200, 200, 255});
 }
 

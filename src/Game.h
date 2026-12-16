@@ -24,7 +24,7 @@ private:
     Vector2 SlotScreenPos(int slot) const;
 
     Screen screen = Screen::Title;
-    InputDevice device;   // P1: keyboard + first gamepad
+    InputDevice device;   // P1: keyboard + first connected gamepad
     PadState pad;
     Match match;
 
