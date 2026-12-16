@@ -81,8 +81,31 @@
       fill.style.width = '100%';
       statusEl.textContent = 'CLICK TO PLAY';
       statusEl.classList.add('ready');
+      // main() runs right after this; start announcing controllers once it has set up its handlers.
+      setTimeout(announcePads, 0);
+      setInterval(announcePads, 500);
     }
   };
+
+  // The game only learns about a controller from the browser's one-time 'gamepadconnected' event.
+  // A button pressed while the page is still loading fires it before the game listens, and the
+  // controller would then be ignored for good. So announce every controller the browser reports
+  // once more after the game has started (and again if it reconnects).
+  var announced = {};
+  function announcePads() {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      var key = p && p.connected ? p.index + ':' + p.id : null;
+      if (announced[i] === key) continue;
+      announced[i] = key;
+      if (key) {
+        var e = new Event('gamepadconnected');
+        e.gamepad = p;
+        window.dispatchEvent(e);
+      }
+    }
+  }
   window.addEventListener('keydown', function (e) {
     // keep arrows / space from scrolling the page
     if ([32, 37, 38, 39, 40].indexOf(e.keyCode) >= 0) e.preventDefault();
