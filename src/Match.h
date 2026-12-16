@@ -39,7 +39,8 @@ struct Player {
     float slideTimer = 0;     // sliding tackle in progress
     float diveTimer = 0;      // goalkeeper dive in progress
     float tackleCooldown = 0;
-    float lunge = 0;          // standing-tackle animation
+    float lunge = 0;          // standing-tackle / volley animation
+    float jumpTimer = 0;      // header jump animation
     float attackTimer = 0;    // X: dash at the ball carrier to steal the ball
     bool attackResolved = false;
     float callTimer = 0;      // human is shouting for the ball
@@ -76,7 +77,7 @@ struct Human {
     Color color{255, 220, 0, 255};
     std::string label = "P1";
 
-    int chargeKind = 0;   // 0 none, 1 shot, 2 lob
+    int chargeKind = 0;   // 0 none, 1 shot (Y), 2 cross (B), 3 pass (A)
     float charge = 0;
     float aftertouch = 0;
     int aftertouchPlayer = -1;
@@ -107,6 +108,8 @@ public:
         int passes[2] = {0, 0};
         int tackles[2] = {0, 0};
         int saves[2] = {0, 0};
+        int headers[2] = {0, 0};   // headers at goal
+        int volleys[2] = {0, 0};
         int restarts[4] = {0, 0, 0, 0};   // indexed by RestartType
         float possession[2] = {0, 0};      // seconds
     } stats;
@@ -141,6 +144,12 @@ private:
     void DoPass(int id, Vector2 dir, int forcedTarget = -1);
     void DoShoot(int id, Vector2 dir, float power, bool assist);
     void DoLob(int id, Vector2 dir, float power, int forcedTarget = -1);
+    void DoCross(int id, Vector2 dir, float power);              // human B: distance from hold time
+    void DoGroundPass(int id, Vector2 dir, float power);         // human A: distance from hold time
+    Vector2 PassTarget(int id, Vector2 dir, float power) const;
+    Vector2 CrossTarget(int id, Vector2 dir, float power) const;   // where a cross arrives at head height
+    void AerialTouch(Player& p, int prevTeam, bool header);     // header / volley / chest control
+    void FinishAtGoal(Player& p, bool header);
     void StartSlide(int id);
     void StartDive(int id, Vector2 dir);
     void StandingTackle(int id);
@@ -167,6 +176,8 @@ private:
     float NearestOpponentDist(int team, Vector2 pt) const;
     float InterceptTime(const Player& p, Vector2* point) const;
     Vector2 BallPosAt(float t) const;
+    float BallZAt(float t) const;
+    bool AttackingRun(const Player& p, int ownerTeam, Vector2& target) const;
 
     // helpers
     bool IsLockedTaker(int id) const;
@@ -211,6 +222,10 @@ private:
     bool lastGoalOwn = false;
 
     int intendedReceiver = -1;
+    // wing attack memory per team (keeps the box filled while a cross is in the air)
+    float wingTimer[2] = {0, 0};
+    float wingSide[2] = {1, 1};
+    float wingLate[2] = {0, 0};
     bool unstoppable = false;   // full-power shot on target past the keeper: nobody can stop it
     float unstoppableTimer = 0;
     float receiverTimer = 0;
@@ -224,6 +239,8 @@ private:
     float dangerMem = 0;       // recent peak of the away team's threat
     float reactCooldown = 0;
     int lastShotTeam = -1;
+    bool lastShotAerial = false;   // header or volley: harder for keepers
+    float strikeGrace = 0;         // right after a header/volley only the keeper may touch the ball
     float lastShotTimer = 0;
 
     float accumulator = 0;

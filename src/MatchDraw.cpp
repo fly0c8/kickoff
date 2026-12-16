@@ -171,7 +171,8 @@ void Match::DrawPlayer(const Player& p) const
 {
     rlPushMatrix();
     rlTranslatef(p.pos.x, p.pos.y, 0);
-    rlScalef(SpriteScale, SpriteScale, 1);
+    float jump = p.jumpTimer > 0 ? 1.0f + 0.25f * sinf(PI * Clamp(1.0f - p.jumpTimer / 0.4f, 0.0f, 1.0f)) : 1.0f;
+    rlScalef(SpriteScale * jump, SpriteScale * jump, 1);
     rlTranslatef(-p.pos.x, -p.pos.y, 0);
     DrawPlayerSprite(p);
     rlPopMatrix();
@@ -278,6 +279,18 @@ void Match::DrawOverlays() const
         TextCentered(h.label.c_str(), s.x, top - u * 1.8f, u, h.color);
         if (p.callTimer > 0 && ((int)(elapsed * 8) % 2 == 0)) TextCentered("!", s.x + u * 1.3f, top - u * 1.8f, (int)(u * 1.4f), WHITE);
 
+        // where a cross will arrive (at head height)
+        if ((h.chargeKind == 2 || h.chargeKind == 3) && ball.owner == p.id) {
+            Vector2 mv = h.pad.move;
+            Vector2 aim = Len(mv) > 0.3f ? Norm(mv) : p.facing;
+            Vector2 tgt = h.chargeKind == 2 ? CrossTarget(p.id, aim, h.charge) : PassTarget(p.id, aim, h.charge);
+            Vector2 spot = GetWorldToScreen2D(tgt, cam);
+            float r = cam.zoom * 1.1f;
+            Color mc{255, 230, 80, 230};
+            DrawRing(spot, r - 2.0f, r, 0, 360, 32, mc);
+            DrawLineEx(Vector2{spot.x - r * 0.6f, spot.y}, Vector2{spot.x + r * 0.6f, spot.y}, 2.0f, mc);
+            DrawLineEx(Vector2{spot.x, spot.y - r * 0.6f}, Vector2{spot.x, spot.y + r * 0.6f}, 2.0f, mc);
+        }
         // shot / lob power bar
         if (h.chargeKind != 0) {
             float w = u * 3.2f, bh = u * 0.45f;
@@ -285,11 +298,11 @@ void Match::DrawOverlays() const
             DrawRectangleRec(Rectangle{x - 2, y - 2, w + 4, bh + 4}, Color{0, 0, 0, 180});
             Color fc = ColorLerp(Color{80, 220, 80, 255}, Color{240, 60, 40, 255}, h.charge);
             DrawRectangleRec(Rectangle{x, y, w * h.charge, bh}, fc);
-            TextCentered(h.chargeKind == 1 ? "SHOT" : "WIDE PASS", s.x, y + bh + 3, (int)(u * 0.7f), WHITE);
+            TextCentered(h.chargeKind == 1 ? "SHOT" : (h.chargeKind == 2 ? "CROSS" : "PASS"), s.x, y + bh + 3, (int)(u * 0.7f), WHITE);
         }
         // set-piece hint when it's the human's turn
         if (IsLockedTaker(p.id) && restartTimer > 0.3f) {
-            TextCentered("A PASS    B WIDE PASS    Y SHOT", sw * 0.5f, sh * 0.82f, (int)(u * 1.1f), Color{255, 240, 120, 255});
+            TextCentered("A PASS    B CROSS    Y SHOT", sw * 0.5f, sh * 0.82f, (int)(u * 1.1f), Color{255, 240, 120, 255});
         }
         // stamina, only when not full
         if (p.stamina < 0.99f) {

@@ -61,6 +61,8 @@ float gNextChant = 20.0f;
 float gReactionDuck = 0;
 int gCurrentChant = -1;
 float gChantVol = 0;
+std::vector<bool> gIsAnthem;   // the Viking "HUH!" thunderclap: special song, played at big moments
+float gAnthemDelay = -1.0f;    // >= 0: start the anthem after this many seconds
 
 float Noise() { return (float)rand() / (float)RAND_MAX * 2.0f - 1.0f; }
 float Rand01() { return (float)rand() / (float)RAND_MAX; }
@@ -530,7 +532,7 @@ bool LoadUserLoop(const char* name, Loop& out)
     return false;
 }
 
-void LoadUserChants(std::vector<Sound>& out)
+void LoadUserChants(std::vector<Sound>& out, std::vector<bool>& anthem)
 {
     for (const std::string& d : SoundDirs()) {
         if (!DirectoryExists(d.c_str())) continue;
@@ -541,6 +543,7 @@ void LoadUserChants(std::vector<Sound>& out)
                 Sound snd = LoadSound(files.paths[i]);
                 if (snd.frameCount > 0) {
                     out.push_back(snd);
+                    anthem.push_back(strstr(fn, "huh") != nullptr || strstr(fn, "HUH") != nullptr);
                     TraceLog(LOG_INFO, "SFX: using chant %s", files.paths[i]);
                 }
             }
@@ -581,7 +584,25 @@ void PlayReaction(Sound& s, float vol, float duck)
     SetSoundPitch(s, 1.0f);
     PlaySound(s);
     gReactionDuck = duck;
-    if (gCurrentChant >= 0) gChantVol = fminf(gChantVol, 0.2f);
+    if (gCurrentChant >= 0 && !gIsAnthem[gCurrentChant]) gChantVol = fminf(gChantVol, 0.2f);
+}
+
+void StartChant(int i)
+{
+    if (gCurrentChant >= 0) StopSound(gChants[gCurrentChant]);
+    gCurrentChant = i;
+    gChantVol = 0.85f;
+    SetSoundVolume(gChants[i], gChantVol);
+    PlaySound(gChants[i]);
+    TraceLog(LOG_INFO, "SFX: crowd starts %s %d", gIsAnthem[i] ? "HUH thunderclap" : "song", i);
+}
+
+int PickChant()
+{
+    std::vector<int> anthems, songs;
+    for (int i = 0; i < (int)gChants.size(); ++i) (gIsAnthem[i] ? anthems : songs).push_back(i);
+    if (!anthems.empty() && (songs.empty() || Rand01() < 0.4f)) return anthems[rand() % anthems.size()];
+    return songs[rand() % songs.size()];
 }
 
 } // namespace
@@ -652,7 +673,7 @@ void Init()
         return MakeReaction(3.0f, {{0.0f, 1.3f, Midi(64), Midi(55), V_A, 'h', 1.0f}}, 55, 0.6f, 0.8f, 0.7f); });
 
     // --- terrace chants: real recordings if present, otherwise our own songs ---
-    LoadUserChants(gChants);
+    LoadUserChants(gChants, gIsAnthem);
     if (gChants.empty()) {
         // 1) "SCHWEI-NE!  boom boom boom" - shouted, with the big drum
         gChants.push_back(Cached("chant_schweine", [] { return MakeChant({{"SCHWEI", V_A, 's', 59, 1, 1.0f, true, false},
@@ -688,6 +709,7 @@ void Init()
                                            {"OFF", V_O, 0, 55, 1, 1.0f, true, false}},
                                           108.0f, 2, 60); }));
     }
+    gIsAnthem.resize(gChants.size(), false);   // synthesised songs are ordinary songs
     gReady = true;
 }
 
@@ -700,6 +722,7 @@ void Shutdown()
     gExcite.Unload();
     for (Sound& s : gChants) UnloadSound(s);
     gChants.clear();
+    gIsAnthem.clear();
     gReady = false;
 }
 
@@ -742,6 +765,19 @@ void Update(float dt)
     gExcite.Volume(gExciteVol);
     if (!gExcite.music) gExcite.Pitch(0.97f + 0.08f * gAttack);   // keep real recordings at natural pitch
 
+    // the anthem at its big moments
+    if (gAnthemDelay >= 0) {
+        gAnthemDelay -= dt;
+        if (gAnthemDelay < 0) {
+            std::vector<int> anthems;
+            for (int i = 0; i < (int)gChants.size(); ++i) if (gIsAnthem[i]) anthems.push_back(i);
+            if (!anthems.empty()) {
+                StartChant(anthems[rand() % anthems.size()]);
+                gNextChant = 45.0f + Rand01() * 15.0f;
+            }
+        }
+    }
+
     // songs in the calm moments
     gNextChant -= dt;
     if (tension < 0.3f) gCalmTime += dt;
@@ -751,6 +787,11 @@ void Update(float dt)
         Sound& c = gChants[gCurrentChant];
         if (!IsSoundPlaying(c)) {
             gCurrentChant = -1;
+        } else if (gIsAnthem[gCurrentChant]) {
+            // the thunderclap goes on whatever happens on the pitch; it only dips under a big reaction
+            float target = gReactionDuck > 0 ? 0.45f : 0.9f;
+            gChantVol += (target - gChantVol) * fminf(1.0f, dt * 2.0f);
+            SetSoundVolume(c, gChantVol);
         } else {
             float target = tension > 0.5f ? 0.0f : 0.8f;
             gChantVol += (target - gChantVol) * fminf(1.0f, dt * (target < gChantVol ? 2.5f : 1.0f));
@@ -761,10 +802,7 @@ void Update(float dt)
             }
         }
     } else if (gCalmTime > 4.0f && gNextChant <= 0 && gReactionDuck <= 0) {
-        gCurrentChant = rand() % (int)gChants.size();
-        gChantVol = 0.8f;
-        SetSoundVolume(gChants[gCurrentChant], gChantVol);
-        PlaySound(gChants[gCurrentChant]);
+        StartChant(PickChant());
         gNextChant = 20.0f + Rand01() * 15.0f;
     }
 }
@@ -800,9 +838,15 @@ void Whistle(int count, bool longLast)
     for (int i = 0; i < count; ++i) gQueue.push_back({i * 0.45f, longLast && i == count - 1});
 }
 
+void Anthem(float delay)
+{
+    gAnthemDelay = delay;
+}
+
 void SetCrowd(bool on)
 {
     gCrowdOn = on;
+    gAnthemDelay = -1.0f;
     if (on) {
         gCalmTime = 0;
         gNextChant = 8.0f + Rand01() * 8.0f;

@@ -37,9 +37,9 @@ See `web/README.md` for putting it online and rebuilding it.
 |---|---|---|
 | Move | Left stick / D-pad | WASD / arrows |
 | Sprint (uses stamina) | RT | Shift |
-| Pass (along the ground, to the team-mate in the stick direction) | A | J / Space |
+| Pass along the ground: tap for a short pass, hold for a longer, harder one (about 6 to 42 m); a yellow marker shows where it goes, and a team-mate running near it gets it played into his path | A | J / Space |
 | **Without the ball:** ask the team-mate on the ball for a pass | A | J / Space |
-| Wide pass: long ball in the air (hold for distance) | B | L |
+| Cross / long ball: hold longer to hit it further (about 8 to 50 m); a yellow marker shows where it comes down at head height | B | L |
 | Sharp shot: hard and low (hold for extra power) | Y | I |
 | **Without the ball:** attack: dash at the opponent with the ball and steal it (keeper: dive when nobody has the ball) | X | K |
 | **Aftertouch** | Move the stick right after a shot or wide pass: sideways bends it, pulling back lifts it, pushing forward dips it | |
@@ -49,7 +49,8 @@ See `web/README.md` for putting it online and rebuilding it.
 **The crowd** reacts to the game: it gets louder the closer your team gets to the opponent's goal,
 groans "oooh" at near misses (wide shots, saves, the woodwork), roars with relief when a dangerous attack
 on your goal is cleared, explodes when you score, deflates when they score, and sings terrace songs
-when play is calm.
+when play is calm. The home end greets the teams with the Viking "HUH!" thunderclap at kick-off,
+starts it again after each of your goals and after a win, and keeps it going whatever happens on the pitch.
 
 All crowd sounds (drum, chants, roars) are synthesised on the first start and cached in a `cache` folder next
 to the exe, so later starts are instant.
@@ -57,7 +58,7 @@ to the exe, so later starts are instant.
 ### Real stadium recordings (included)
 
 The `sounds` folder contains real CC0 stadium recordings (FC St. Pauli's Millerntor, Chilean fans with drums,
-Brighton, a Dutch "oehh"), see `sounds/CREDITS.md`. The build copies the folder next to the exe automatically.
+Brighton, a Dutch "oehh", and a Viking thunderclap "HUH!" chant built from real shouts and claps), see `sounds/CREDITS.md`. The build copies the folder next to the exe automatically.
 If a file is missing, the game falls back to its synthesised crowd.
 
 ### Using your own recordings
@@ -77,6 +78,11 @@ Any synthesised crowd sound can be replaced by a real recording. Create a `sound
 
 Good sources for free recordings: freesound.org (filter by the CC0 licence) and pixabay.com/sound-effects.
 Check the licence of every file before you publish the game.
+
+**Attacking down the wings:** when your team has the ball out wide in the opponent's half, the strikers
+spread out and then attack the near and far post as the winger nears the byline, the far winger arrives at
+the back post and a midfielder waits at the edge of the box. Forwards meeting a cross near goal head it
+(high ball) or volley it (waist height) at the far corner; defenders head crosses clear.
 
 **Rocket shot:** a full-power sharp shot (hold Y until the bar is full) that is between the posts and not
 straight at the keeper is a guaranteed goal: nobody can touch it, and it leaves a flaming trail.

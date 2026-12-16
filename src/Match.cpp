@@ -162,6 +162,7 @@ void Match::Init(const MatchSettings& s, const std::vector<Human>& hs)
     camPos = Vector2{0, 0};
     accumulator = 0;
     sfx::SetCrowd(true);
+    sfx::Anthem(1.5f);   // the home end greets the teams with the thunderclap
     SetupKickOff(firstKickoffTeam);
 }
 
@@ -280,7 +281,10 @@ void Match::OnGoal(int scoringTeam)
     ball.inHands = false;
     intendedReceiver = -1;
     for (Human& h : humans) h.chargeKind = 0, h.aftertouch = 0;
-    if (scoringTeam == HomeTeam()) sfx::Goal();
+    if (scoringTeam == HomeTeam()) {
+        sfx::Goal();
+        sfx::Anthem(4.0f);   // the roar turns into the thunderclap
+    }
     else sfx::AwayGoal();
     dangerMem = 0;
     reactCooldown = 4.0f;
@@ -298,6 +302,8 @@ void Match::EndHalf()
         state = MatchState::FullTime;
         stateTimer = 1.5f;
         sfx::Whistle(3, true);
+        int home = HomeTeam();
+        if (teams[home].score > teams[1 - home].score) sfx::Anthem(2.0f);   // victory thunderclap
     }
 }
 
@@ -368,6 +374,7 @@ void Match::Step(float realDt)
     if (ball.owner >= 0 && state == MatchState::Live) stats.possession[players[ball.owner].team] += realDt;
     if (receiverTimer > 0) receiverTimer -= dt;
     else intendedReceiver = -1;
+    strikeGrace -= dt;
     if (unstoppable) {
         unstoppableTimer -= dt;
         if (unstoppableTimer <= 0 || ball.owner >= 0 || Len(ball.vel) < 6.0f) unstoppable = false;
@@ -511,22 +518,25 @@ void Match::UpdateHumans(float dt)
         bool canAct = !locked || restartTimer > 0.3f;
 
         if (hasBall) {
-            if (pad.a.pressed && canAct && h.chargeKind == 0) {
-                DoPass(p.id, aim);
-            } else {
-                // Y = sharp shot, B = wide pass. Hold for more power / distance.
+            {
+                // A = ground pass, B = cross, Y = sharp shot. Hold for more distance / power.
+                if (pad.a.pressed && h.chargeKind == 0) { h.chargeKind = 3; h.charge = 0; }
                 if (pad.y.pressed && h.chargeKind == 0) { h.chargeKind = 1; h.charge = 0; }
                 if (pad.b.pressed && h.chargeKind == 0) { h.chargeKind = 2; h.charge = 0; }
                 if (h.chargeKind != 0) {
-                    h.charge = fminf(1.0f, h.charge + dt / 0.8f);
-                    const ButtonState& btn = h.chargeKind == 1 ? pad.y : pad.b;
+                    h.charge = fminf(1.0f, h.charge + dt / (h.chargeKind == 3 ? 0.7f : 0.8f));
+                    const ButtonState& btn = h.chargeKind == 1 ? pad.y : (h.chargeKind == 2 ? pad.b : pad.a);
                     bool release = btn.released || !btn.down || h.charge >= 1.0f;
                     if (release && canAct) {
                         bool throwIn = locked && restartType == RestartType::ThrowIn;
-                        if (h.chargeKind == 1 && !throwIn) DoShoot(p.id, aim, h.charge, true);
-                        else DoLob(p.id, aim, h.charge);
-                        h.aftertouch = 0.5f;
-                        h.aftertouchPlayer = p.id;
+                        if (h.chargeKind == 3) {
+                            DoGroundPass(p.id, aim, h.charge);
+                        } else {
+                            if (h.chargeKind == 1 && !throwIn) DoShoot(p.id, aim, h.charge, true);
+                            else DoCross(p.id, aim, h.charge);
+                            h.aftertouch = 0.5f;
+                            h.aftertouchPlayer = p.id;
+                        }
                         h.chargeKind = 0;
                     }
                 }
@@ -565,6 +575,8 @@ void Match::Kick(int id, Vector2 vel, float vz, float cooldown)
 {
     Player& p = players[id];
     unstoppable = false;
+    lastShotAerial = false;
+    strikeGrace = 0;
     ball.owner = -1;
     if (ball.inHands) ball.z = fmaxf(ball.z, 1.0f);
     ball.inHands = false;
@@ -633,6 +645,48 @@ void Match::DoPass(int id, Vector2 dir, int forcedTarget)
     }
 }
 
+// Human A: distance from how long the button was held: a tap is a short 6 m pass,
+// a full bar a hard 42 m ball along the ground. It arrives at the target still rolling.
+static float PassDistance(float power) { return 6.0f + 36.0f * power; }
+
+Vector2 Match::PassTarget(int id, Vector2 dir, float power) const
+{
+    float d = PassDistance(power);
+    if (IsLockedTaker(id) && restartType == RestartType::ThrowIn) d = fminf(d, 18.0f);
+    return ClampToPitch(Vector2Add(ball.pos, Vector2Scale(dir, d)), 0.5f);
+}
+
+void Match::DoGroundPass(int id, Vector2 dir, float power)
+{
+    const Player& p = players[id];
+    Vector2 spot = PassTarget(id, dir, power);
+    float dist = Dist(ball.pos, spot);
+
+    // a team-mate getting to that spot gets it played into his path
+    int target = -1;
+    float best = 6.0f;
+    float tArrive = dist / 16.0f;
+    for (int i = p.team * TeamSize; i < (p.team + 1) * TeamSize; ++i) {
+        if (i == id) continue;
+        Vector2 future = Vector2Add(players[i].pos, Vector2Scale(players[i].vel, tArrive));
+        float d = Dist(future, spot);
+        if (d < best) { best = d; target = i; }
+    }
+    if (target >= 0) {
+        Vector2 future = ClampToPitch(Vector2Add(players[target].pos, Vector2Scale(players[target].vel, tArrive)), 1.0f);
+        spot = Vector2Lerp(spot, future, 0.7f);
+        dist = Dist(ball.pos, spot);
+    }
+    float speed = Clamp(sqrtf(5.0f * 5.0f + 2.0f * GroundFriction * dist), 7.0f, 28.0f);
+    if (IsLockedTaker(id) && restartType == RestartType::ThrowIn) speed = fminf(speed, 16.0f);
+    Kick(id, Vector2Scale(Norm(Vector2Subtract(spot, ball.pos), dir), speed), 0.0f, 0.3f);
+    stats.passes[p.team]++;
+    if (target >= 0) {
+        intendedReceiver = target;
+        receiverTimer = dist / speed * 1.6f + 0.6f;
+    }
+}
+
 void Match::DoShoot(int id, Vector2 dir, float power, bool assist)
 {
     const Player& p = players[id];
@@ -692,6 +746,58 @@ void Match::DoLob(int id, Vector2 dir, float power, int forcedTarget)
     if (target >= 0) {
         intendedReceiver = target;
         receiverTimer = t + 1.0f;
+    }
+}
+
+// Head-height flight: the ball comes down through ~1.7 m exactly at the target distance.
+static void CrossFlight(float d, float& vz, float& hs, float& tHead)
+{
+    vz = Clamp(6.0f + d * 0.15f, 7.0f, 13.0f);   // a proper arc: ~2.6 m apex at 15 m, ~4 m at 30 m, ~6 m at 45 m
+    const float head = 1.7f;
+    tHead = (vz + sqrtf(fmaxf(0.0f, vz * vz - 2.0f * Gravity * head))) / Gravity;
+    hs = d / tHead * (1.0f + AirDrag * tHead * 0.5f);
+}
+
+static float CrossDistance(float power) { return 8.0f + 42.0f * power; }
+
+Vector2 Match::CrossTarget(int id, Vector2 dir, float power) const
+{
+    (void)id;
+    float d = CrossDistance(power);
+    if (IsLockedTaker(id) && restartType == RestartType::ThrowIn) d = fminf(d, 22.0f);
+    return Vector2Add(ball.pos, Vector2Scale(dir, d));
+}
+
+void Match::DoCross(int id, Vector2 dir, float power)
+{
+    const Player& p = players[id];
+    Vector2 spot = CrossTarget(id, dir, power);
+
+    // A team-mate arriving near the spot gets it played onto his head (small correction only).
+    int target = -1;
+    float best = 7.0f;
+    for (int i = p.team * TeamSize + 1; i < (p.team + 1) * TeamSize; ++i) {
+        if (i == id) continue;
+        float tArrive = Dist(ball.pos, spot) / 20.0f;
+        Vector2 future = Vector2Add(players[i].pos, Vector2Scale(players[i].vel, tArrive));
+        float d = Dist(future, spot);
+        if (d < best) { best = d; target = i; }
+    }
+    if (target >= 0) {
+        float tArrive = Dist(ball.pos, spot) / 20.0f;
+        Vector2 future = ClampToPitch(Vector2Add(players[target].pos, Vector2Scale(players[target].vel, tArrive)), 1.0f);
+        spot = Vector2Lerp(spot, future, 0.6f);
+    }
+    Vector2 v = Vector2Subtract(spot, ball.pos);
+    float d = fmaxf(4.0f, Len(v));
+    Vector2 aim = Norm(v, dir);
+    float vz, hs, tHead;
+    CrossFlight(d, vz, hs, tHead);
+    Kick(id, Vector2Scale(aim, hs), vz, 0.4f);
+    stats.passes[p.team]++;
+    if (target >= 0) {
+        intendedReceiver = target;
+        receiverTimer = tHead + 1.0f;
     }
 }
 
@@ -824,6 +930,7 @@ void Match::MovePlayers(float dt)
         p.tackleCooldown -= dt;
         p.callTimer -= dt;
         p.lunge -= dt;
+        p.jumpTimer -= dt;
 
         float sp;
         if (p.attackTimer > 0) {
@@ -1023,15 +1130,21 @@ void Match::TryPickup()
         if (p.kickCooldown > 0 || p.stunTimer > 0 || p.slideTimer > 0) continue;
         float d = Dist(p.pos, ball.pos);
         bool gk = p.role == Role::GK && InOwnBox(p.team, ball.pos);
+        if (strikeGrace > 0 && !gk) continue;
         float reach = gk ? (p.diveTimer > 0 ? 2.1f : 1.3f) : ControlRadius;
-        bool header = false;
+        bool header = false;   // here: "meets the ball in the air"
+        bool airborne = ball.z > 0.25f;
         if (gk) {
             if (ball.z > 2.7f) continue;
         } else if (p.diveTimer > 0) {
             continue;
-        } else if (ball.z > 0.9f) {
-            if (ball.z < 2.3f && d < 0.9f) header = true;
-            else continue;
+        } else if (airborne) {
+            if (ball.z > 2.5f) continue;
+            if (ball.vz > 1.0f && ball.z > 1.0f) continue;   // still climbing: nobody gets up to it
+            // the player the ball is meant for has timed his jump; everyone else is guessing
+            reach = p.id == intendedReceiver ? 1.4f : (p.team == ball.lastTouchTeam ? 1.1f : 0.95f);
+            if (p.id == intendedReceiver) d -= 0.5f;          // wins a duel when he's there
+            header = true;
         }
         if (d < reach && d < bestD) {
             best = p.id;
@@ -1044,14 +1157,16 @@ void Match::TryPickup()
 
     Player& p = players[best];
     int prevTeam = ball.lastTouchTeam;
+    int prevTouch = ball.lastTouch;
     ball.lastTouch = best;
     ball.lastTouchTeam = p.team;
 
     if (bestGK) {
         float sp = Len(ball.vel);
-        bool shot = sp > 17.0f && prevTeam != p.team;
+        bool shot = (sp > 17.0f || (lastShotTimer > 0 && lastShotTeam != p.team)) && prevTeam != p.team;
         float save = p.human >= 0 ? 0.85f : kDiff[settings.difficulty].gkSave;
         if (p.diveTimer <= 0) save += 0.15f;
+        if (lastShotAerial && p.human < 0) save *= 0.55f;   // headers and volleys are hard to read
         if (!shot || Frand(0, 1) < save) {
             ball.owner = best;
             ball.inHands = true;
@@ -1063,6 +1178,11 @@ void Match::TryPickup()
                 CrowdReact(p.team);
             }
             sfx::Catch();
+        } else if (Frand(0, 1) < (lastShotAerial ? 0.7f : 0.35f)) {
+            // beaten: the ball is past him before he gets a hand to it
+            p.kickCooldown = 0.6f;
+            ball.lastTouch = prevTouch;
+            ball.lastTouchTeam = prevTeam;
         } else {
             ball.vel = Vector2{ball.vel.x * 0.3f + Frand(-7.0f, 7.0f), -ball.vel.y * 0.35f};
             ball.vz = 3.0f;
@@ -1076,20 +1196,7 @@ void Match::TryPickup()
     }
 
     if (bestHeader) {
-        Vector2 dir = p.facing;
-        if (p.human >= 0) {
-            Vector2 mv = humans[p.human].pad.move;
-            if (Len(mv) > 0.3f) dir = Norm(mv);
-        } else {
-            Vector2 G = OppGoal(p.team);
-            if (Dist(p.pos, G) < 22.0f) dir = Norm(Vector2Subtract(Vector2{Frand(-3.0f, 3.0f), G.y}, p.pos));
-            else dir = Norm(Vector2Lerp(p.facing, Norm(Vector2Subtract(G, p.pos)), 0.5f), p.facing);
-        }
-        ball.vel = Vector2Scale(dir, 13.0f);
-        ball.vz = 2.0f;
-        p.kickCooldown = 0.35f;
-        intendedReceiver = -1;
-        sfx::Kick(0.45f);
+        AerialTouch(p, prevTeam, ball.z >= 1.0f);
         return;
     }
 
@@ -1106,9 +1213,105 @@ void Match::TryPickup()
     }
 }
 
+// A player meets a ball in the air. What he does depends on where he is and how high it is:
+//   near the opponent's goal: header (high ball) or volley (waist height) at goal
+//   near his own goal and the ball came from them: head / hook it clear
+//   elsewhere: a high ball is headed on, a lower one is chested down and controlled
+void Match::AerialTouch(Player& p, int prevTeam, bool high)
+{
+    Vector2 G = OppGoal(p.team);
+    Vector2 stick{0, 0};
+    if (p.human >= 0) stick = humans[p.human].pad.move;
+    bool stickAway = Len(stick) > 0.3f && AngleBetween(stick, Vector2Subtract(G, p.pos)) > 1.6f;   // pushing away from goal
+
+    bool finishing = Dist(p.pos, G) < 24.0f && fabsf(p.pos.x) < 20.0f && !stickAway;
+    bool defending = Dist(p.pos, OwnGoal(p.team)) < 26.0f && prevTeam != p.team;
+
+    if (finishing) {
+        FinishAtGoal(p, high);
+        return;
+    }
+    if (defending && (high || p.human < 0)) {
+        // clear it: away from goal and towards the touchline
+        Vector2 away = Norm(Vector2Subtract(p.pos, OwnGoal(p.team)), Vector2{0, (float)teams[p.team].dir});
+        away = Norm(Vector2Add(away, Vector2{Sgn(p.pos.x) * 0.6f, 0}), away);
+        if (Len(stick) > 0.3f) away = Norm(stick);
+        Kick(p.id, Vector2Scale(away, high ? 15.0f : 20.0f), high ? 5.0f : 7.0f, 0.35f);
+        if (high) p.jumpTimer = 0.35f;
+        else p.lunge = 0.3f;
+        return;
+    }
+    if (high && ball.z > 1.8f) {
+        // header on to the stick direction or a team-mate ahead
+        Vector2 dir = Len(stick) > 0.3f ? Norm(stick) : p.facing;
+        if (p.human < 0) dir = Norm(Vector2Lerp(p.facing, Norm(Vector2Subtract(G, p.pos)), 0.5f), p.facing);
+        Kick(p.id, Vector2Scale(dir, 12.0f), 2.5f, 0.35f);
+        p.jumpTimer = 0.35f;
+        return;
+    }
+    // chest / thigh control
+    ball.owner = p.id;
+    ball.inHands = false;
+    ball.z = 0;
+    ball.vz = 0;
+    intendedReceiver = -1;
+    p.aiThink = Frand(0.15f, 0.3f);
+    sfx::Kick(0.15f);
+}
+
+void Match::FinishAtGoal(Player& p, bool header)
+{
+    Vector2 G = OppGoal(p.team);
+    const Player& keeper = players[(1 - p.team) * TeamSize];
+    float side = keeper.pos.x > G.x ? -1.0f : 1.0f;    // corner away from the keeper
+    if (p.human < 0 && Frand(0, 1) < 0.25f) side = -side;
+    Vector2 target{side * (GoalWidth * 0.5f - 0.5f), G.y};
+    Vector2 dir = Norm(Vector2Subtract(target, ball.pos));
+    if (p.human >= 0) {
+        // the stick picks the corner, roughly
+        Vector2 mv = humans[p.human].pad.move;
+        if (Len(mv) > 0.3f && fabsf(mv.x) > 0.3f) {
+            target.x = Sgn(mv.x) * (GoalWidth * 0.5f - 0.5f);
+            dir = Norm(Vector2Subtract(target, ball.pos));
+        }
+    }
+    float err = p.human >= 0 ? 0.04f : kDiff[settings.difficulty].shotError * 1.3f;
+    dir = Vector2Rotate(dir, Frand(-1.0f, 1.0f) * err);
+
+    stats.shots[p.team]++;
+    lastShotTeam = p.team;
+    lastShotTimer = 3.0f;
+    p.facing = dir;
+    if (header) stats.headers[p.team]++;
+    else stats.volleys[p.team]++;
+    lastShotAerial = true;
+    // aim to cross the goal line between knee and chest height (headers like to bounce down first)
+    float speed = header ? 16.0f + Frand(0.0f, 3.0f) : 25.0f + Frand(0.0f, 6.0f);
+    float distToLine = fabsf((G.y - ball.pos.y) / (fabsf(dir.y) > 0.1f ? dir.y : 0.1f));
+    float t = distToLine / speed;
+    float wantZ = header ? Frand(0.2f, 1.6f) : Frand(0.3f, 1.8f);
+    if (p.human < 0 && Frand(0, 1) < 0.15f) wantZ = Frand(2.4f, 3.2f);   // AI sometimes skies it
+    float z0 = fmaxf(ball.z, 0.3f);
+    float vz = (wantZ - z0 + 0.5f * Gravity * t * t) / fmaxf(t, 0.05f);
+    if (header && wantZ < 0.8f) vz = -(z0 / fmaxf(t * 0.5f, 0.05f));    // bounce it into the ground halfway
+    Kick(p.id, Vector2Scale(dir, speed), vz, 0.35f);
+    if (header) p.jumpTimer = 0.4f;
+    else p.lunge = 0.35f;
+    lastShotAerial = true;    // Kick() cleared it
+    strikeGrace = 0.25f;
+}
+
 // ---------------------------------------------------------------------------
 // AI
 // ---------------------------------------------------------------------------
+
+float Match::BallZAt(float t) const
+{
+    if (ball.owner >= 0 || (ball.z <= 0.3f && ball.vz <= 0.5f)) return 0.0f;
+    float land = (ball.vz + sqrtf(ball.vz * ball.vz + 2.0f * Gravity * ball.z)) / Gravity;
+    if (t >= land) return 0.0f;
+    return ball.z + ball.vz * t - 0.5f * Gravity * t * t;
+}
 
 Vector2 Match::BallPosAt(float t) const
 {
@@ -1132,6 +1335,7 @@ float Match::InterceptTime(const Player& p, Vector2* point) const
 {
     float sp = SprintSpeed * p.speedMul * 0.95f;
     for (float t = 0; t <= 3.0f; t += 0.1f) {
+        if (BallZAt(t) > 2.3f) continue;   // flying over everyone's head
         Vector2 bp = BallPosAt(t);
         if (Dist(p.pos, bp) - 0.7f <= sp * t) {
             if (point) *point = bp;
@@ -1230,6 +1434,42 @@ Vector2 Match::DribbleDir(const Player& p) const
     return Norm(Vector2Add(dir, avoid), dir);
 }
 
+// When the team attacks down a wing, the box gets filled like a real team would:
+// strikers attack near and far post (timed with the winger reaching the byline),
+// the far-side winger arrives at the back post, one centre midfielder waits at the edge of the box.
+bool Match::AttackingRun(const Player& p, int ownerTeam, Vector2& target) const
+{
+    (void)ownerTeam;
+    if (!PlayOn() || wingTimer[p.team] <= 0) return false;
+    float s = (float)-teams[p.team].dir;
+    float side = wingSide[p.team];
+    float late = wingLate[p.team];
+    float goal = -HalfL;
+    Vector2 n;
+    bool nearSide = Sgn(kFormation[p.slot].base.x) == side;
+    switch (p.role) {
+    case Role::ST:
+        if (nearSide) n = {side * Lerp(8.0f, 3.5f, late), goal + Lerp(20.0f, 7.0f, late)};   // near post
+        else n = {-side * Lerp(4.0f, 2.5f, late), goal + Lerp(22.0f, 10.5f, late)};          // far post / penalty spot
+        break;
+    case Role::LM:
+    case Role::RM:
+        if (nearSide) return false;   // that's (probably) the man on the ball's side: normal behaviour
+        n = {-side * Lerp(18.0f, 9.0f, late), goal + Lerp(24.0f, 12.0f, late)};              // back post
+        break;
+    case Role::CM:
+        if (nearSide) n = {side * 4.0f, goal + Lerp(26.0f, 19.0f, late)};                     // edge of the box
+        else return false;
+        break;
+    default:
+        return false;
+    }
+    // small personal drift so runs don't look robotic
+    n.x += sinf(elapsed * 0.9f + p.id) * 0.8f;
+    target = Vector2Scale(n, s);
+    return true;
+}
+
 Vector2 Match::AnchorPos(const Player& p, int ownerTeam) const
 {
     float s = (float)-teams[p.team].dir;
@@ -1318,6 +1558,20 @@ int Match::PickCover(int team, int chaser)
 void Match::UpdateAI(float dt)
 {
     int ownerTeam = ball.owner >= 0 ? players[ball.owner].team : -1;
+
+    // Is a team attacking down a wing? (remembered for a moment while a cross is in the air)
+    for (int t = 0; t < 2; ++t) {
+        Vector2 bn = Vector2Scale(ball.pos, (float)-teams[t].dir);   // normalised: attacking towards -y
+        if (ownerTeam == t && fabsf(bn.x) > 13.0f && bn.y < 8.0f) {
+            wingSide[t] = Sgn(bn.x);
+            wingLate[t] = Clamp((-bn.y - 8.0f) / 30.0f, 0.0f, 1.0f);   // 0 near halfway, 1 at the byline
+            wingTimer[t] = 2.5f;
+        } else if (ownerTeam == -1 && ball.lastTouchTeam == t) {
+            wingTimer[t] -= dt;
+        } else {
+            wingTimer[t] = 0;
+        }
+    }
     int chaser[2], cover[2];
     for (int t = 0; t < 2; ++t) {
         chaser[t] = PickChaser(t, ownerTeam);
@@ -1347,6 +1601,11 @@ void Match::UpdateAI(float dt)
         if (p.id == cover[p.team]) {
             Vector2 toGoal = Norm(Vector2Subtract(OwnGoal(p.team), ball.pos));
             MoveTo(p, Vector2Add(ball.pos, Vector2Scale(toGoal, 7.0f)), true);
+            continue;
+        }
+        Vector2 run;
+        if (AttackingRun(p, ownerTeam, run)) {
+            MoveTo(p, run, Dist(p.pos, run) > 3.0f);
             continue;
         }
         Vector2 a = AnchorPos(p, ownerTeam);
@@ -1478,7 +1737,15 @@ void Match::AIOwner(Player& p, float dt)
                 if (s > best) { best = s; target = i; }
             }
             if (target >= 0) {
-                DoLob(p.id, Norm(Vector2Subtract(players[target].pos, p.pos)), 0.6f, target);
+                // whip it towards where the runner will be, at head height
+                const Player& q = players[target];
+                Vector2 spot = Vector2Add(q.pos, Vector2Scale(q.vel, 1.0f));
+                Vector2 v = Vector2Subtract(spot, ball.pos);
+                float vz, hs, tHead;
+                CrossFlight(Len(v), vz, hs, tHead);
+                Kick(p.id, Vector2Scale(Norm(v), hs), vz, 0.4f);
+                intendedReceiver = target;
+                receiverTimer = tHead + 1.0f;
                 return;
             }
         }

@@ -223,8 +223,8 @@ void Game::DrawSetup() const
     const char* rows[] = {
         "Move                  L-stick    WASD/arrows",
         "Sprint                RT         Shift",
-        "Pass                  A          J / Space",
-        "Wide pass (hold)      B          L",
+        "Pass (hold=distance)  A          J / Space",
+        "Cross (hold=distance) B          L",
         "Sharp shot (hold)     Y          I",
         "Attack: steal ball    X          K",
         "Aftertouch            stick right after a kick",

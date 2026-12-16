@@ -21,4 +21,5 @@ void Goal();      // home team scores: huge roar + applause
 void AwayGoal();  // the other lot scores: deflated groan
 void Groan();     // "ooooh" - near miss
 void Relief();    // loud relieved "aaaah" + applause after a danger is cleared
+void Anthem(float delay);   // the Viking "HUH!" thunderclap (kick-off, after home goals, home win)
 } // namespace sfx
