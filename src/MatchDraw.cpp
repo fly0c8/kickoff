@@ -13,7 +13,6 @@ const Color kGrassA{58, 140, 60, 255};
 const Color kGrassB{66, 152, 66, 255};
 const Color kLine{245, 245, 245, 235};
 constexpr float LW = 0.12f;   // line width in metres
-constexpr float SpriteScale = 1.4f;   // arcade: players and ball drawn larger than life
 
 void Line(float x0, float y0, float x1, float y1) { DrawLineEx(Vector2{x0, y0}, Vector2{x1, y1}, LW, kLine); }
 
@@ -31,6 +30,9 @@ void TextCentered(const char* txt, float cx, float y, int size, Color c, bool sh
 
 } // namespace
 
+// Arcade: players and the ball are drawn larger than life so they stay readable in the wide view.
+float Match::SpriteScale() const { return 1.4f * sqrtf(VisibleHeight / 32.0f); }
+
 void Match::Draw() const
 {
     ClearBackground(Color{38, 40, 46, 255});
@@ -44,10 +46,10 @@ void Match::Draw() const
     // shadows first so nobody's shadow lands on top of another player
     for (const Player& p : players) {
         Vector2 sp = Vector2Add(p.pos, Vector2{0.36f, 0.44f});
-        DrawCircleV(sp, PlayerRadius * SpriteScale * 0.95f, Color{0, 0, 0, 55});
+        DrawCircleV(sp, PlayerRadius * SpriteScale() * 0.95f, Color{0, 0, 0, 55});
     }
     Vector2 shadow = Vector2Add(ball.pos, Vector2Scale(Vector2{0.45f, 0.6f}, ball.z * 0.7f));
-    DrawCircleV(shadow, BallRadius * 1.3f, Color{0, 0, 0, 70});
+    DrawCircleV(shadow, BallRadius * SpriteScale() * 0.93f, Color{0, 0, 0, 70});
 
     // players sorted by depth (y), ball drawn in between at its height
     int order[NumPlayers];
@@ -172,7 +174,7 @@ void Match::DrawPlayer(const Player& p) const
     rlPushMatrix();
     rlTranslatef(p.pos.x, p.pos.y, 0);
     float jump = p.jumpTimer > 0 ? 1.0f + 0.25f * sinf(PI * Clamp(1.0f - p.jumpTimer / 0.4f, 0.0f, 1.0f)) : 1.0f;
-    rlScalef(SpriteScale * jump, SpriteScale * jump, 1);
+    rlScalef(SpriteScale() * jump, SpriteScale() * jump, 1);
     rlTranslatef(-p.pos.x, -p.pos.y, 0);
     DrawPlayerSprite(p);
     rlPopMatrix();
@@ -251,7 +253,7 @@ void Match::DrawBall() const
             DrawCircleV(p, BallRadius * (2.4f - i * 0.18f), c);
         }
     }
-    float r = BallRadius * 1.35f * (1.0f + ball.z * 0.12f);
+    float r = BallRadius * SpriteScale() * 0.96f * (1.0f + ball.z * 0.12f);
     Vector2 c = ball.pos;
     if (ball.z > 0.0f) c.y -= ball.z * 0.15f;   // tiny lift for the camera perspective
     DrawCircleV(c, r, WHITE);

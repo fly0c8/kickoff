@@ -246,6 +246,7 @@ private:
     float accumulator = 0;
     Vector2 camPos{0, 0};
     Camera2D cam{};
+    float SpriteScale() const;       // sprites are drawn a little larger than life so they stay readable
 
     struct CrowdDot {
         Vector2 pos;

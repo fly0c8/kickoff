@@ -19,7 +19,7 @@ constexpr float CenterCircleR = 9.15f;
 constexpr float PenaltySpot   = 11.0f;
 
 // Arcade feel: everything runs a bit faster than real life
-constexpr float GameSpeed     = 1.2f;
+constexpr float GameSpeed     = 1.5f;
 
 // Ball physics
 constexpr float Gravity        = 13.0f;   // a little heavier than earth for snappy lobs
@@ -36,8 +36,9 @@ constexpr float PlayerAccel        = 48.0f;
 constexpr float DribbleSpeedFactor = 0.96f;
 constexpr float ControlRadius      = 1.0f;
 
-// Camera: how many metres of pitch are visible vertically
-constexpr float VisibleHeight = 32.0f;
+// Camera: how many metres of pitch are visible vertically.
+// About half the pitch, like Sensible Soccer, for a good overview.
+constexpr float VisibleHeight = 56.0f;
 
 constexpr int TeamSize   = 11;
 constexpr int NumPlayers = TeamSize * 2;
