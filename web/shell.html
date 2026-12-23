@@ -47,10 +47,20 @@
   var ready = false;
 
   // Browsers only allow sound after the player clicks, so the game waits behind this screen.
-  overlay.addEventListener('click', function () {
+  overlay.addEventListener('click', startGame);
+  function startGame() {
     if (!ready) return;
     overlay.style.display = 'none';
     canvas.focus();
+  }
+
+  // The homepage links here with ?play: the visitor has already clicked, so skip the start screen.
+  // Where the browser still holds back the sound, the first key press turns it on.
+  var autoplay = new URLSearchParams(location.search).has('play');
+  window.addEventListener('keydown', function unlockSound() {
+    if (!window.miniaudio || !window.miniaudio.unlock) return;
+    window.miniaudio.unlock();
+    window.removeEventListener('keydown', unlockSound);
   });
 
   // Crowd recordings: fetched from sounds/ into the game's virtual file system before main() runs.
@@ -81,6 +91,7 @@
       fill.style.width = '100%';
       statusEl.textContent = 'CLICK TO PLAY';
       statusEl.classList.add('ready');
+      if (autoplay) startGame();
       // main() runs right after this; start announcing controllers once it has set up its handlers.
       setTimeout(announcePads, 0);
       setInterval(announcePads, 500);
